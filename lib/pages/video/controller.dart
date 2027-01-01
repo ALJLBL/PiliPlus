@@ -195,29 +195,23 @@ class VideoDetailController extends GetxController
   ScrollController get nestedScrollController =>
       _nestedScrollController ??= ScrollController();
 
-  late double ratio;
-  late bool verticalLayout;
+  late final RxDouble ratio;
   late final RxBool isVertical;
+  StreamSubscription<(int, int)>? _videoSizeSubscription;
   late final RxDouble scrollRatio = 0.0.obs;
 
-  late double videoHeight;
-  late double minVideoHeight;
-  late double maxVideoHeight;
-  late double lastPinnedHeight = maxVideoHeight;
+  double videoHeight = kToolbarHeight;
+  double minVideoHeight = kToolbarHeight;
+  late double lastPinnedHeight = videoHeight;
 
-  void onSetVideoConstraints(
-    double videoHeight,
-    double minVideoHeight,
-    double maxVideoHeight,
-  ) {
+  void onSetVideoConstraints(double videoHeight, double minVideoHeight) {
     this.videoHeight = videoHeight;
     this.minVideoHeight = minVideoHeight;
-    this.maxVideoHeight = maxVideoHeight;
   }
 
   void _refreshPage() {
     final positions = _nestedScrollController?.positions;
-    if (positions == null || positions.isEmpty) return;
+    if (positions == null || positions.length != 1) return;
     (positions.single as NestedScrollPosition).localJumpTo(0);
     nestedKey.currentState?.refresh();
   }
@@ -226,62 +220,60 @@ class VideoDetailController extends GetxController
     nestedKey.currentState?.animToTop();
   }
 
-  bool _needRefreshOnDimensionChanged(bool isVertical) {
-    if (isFullScreen) {
-      if (PlatformUtils.isMobile) {
-        plPlayerController.changeOrientation(isVertical: isVertical);
-      }
-      return false;
+  VideoLayoutInfo _currentVideoLayout() {
+    final width = firstVideo.width;
+    final height = firstVideo.height;
+    if (width != null && width > 0 && height != null && height > 0) {
+      return Dimension.calcLayoutInfo(width, height);
     }
-    return true;
+
+    final currentCid = cid.value;
+    if (isUgc &&
+        !isFileSource &&
+        Get.isRegistered<UgcIntroController>(tag: heroTag)) {
+      final part = ugcIntroCtr.videoDetail.value.pages?.firstWhereOrNull(
+        (page) => page.cid == currentCid,
+      );
+      if (part?.dimension case final dimension?) return dimension.layoutInfo;
+    }
+    // 路由参数中的尺寸只适用于最初打开的分 P。
+    if (args['dimension'] case final Dimension dimension
+        when currentCid == args['cid']) {
+      return dimension.layoutInfo;
+    }
+    return Dimension.kVideoLayoutInfo;
   }
 
-  @pragma('vm:notify-debugger-on-exception')
-  void _setVideoHeight() {
-    try {
-      var width = firstVideo.width;
-      var height = firstVideo.height;
-      if (width == null || height == null) {
-        if (isUgc && !isFileSource) {
-          final cid = this.cid.value;
-          final part = ugcIntroCtr.videoDetail.value.pages?.firstWhereOrNull(
-            (e) => e.cid == cid,
-          );
-          if (part != null && part.dimension != null) {
-            final dimension = part.dimension!;
-            width = dimension.width;
-            height = dimension.height;
-          } else {
-            return;
-          }
-        } else {
-          return;
-        }
+  void _updateVideoLayout([VideoLayoutInfo? dimensions]) {
+    final layoutInfo = dimensions ?? _currentVideoLayout();
+    if (ratio.rawValue == layoutInfo.ratio) return;
+    ratio.value = layoutInfo.ratio;
+    if (isVertical.rawValue != layoutInfo.isVertical) {
+      isVertical.value = layoutInfo.isVertical;
+      if (isFullScreen && PlatformUtils.isMobile) {
+        plPlayerController.changeOrientation(isVertical: layoutInfo.isVertical);
       }
+    }
+    if (dimensions == null) _refreshPage();
+  }
 
-      final layoutInfo = Dimension.calcLayoutInfo(width, height);
-      final newRatio = layoutInfo.ratio;
-      final newIsVertical = layoutInfo.isVertical;
-      verticalLayout = layoutInfo.verticalLayout;
-      final needsRefresh = ratio != newRatio;
-      ratio = newRatio;
+  void stopVideoSizeListener() {
+    _videoSizeSubscription?.cancel();
+    _videoSizeSubscription = null;
+  }
 
-      if (_nestedScrollController?.hasClients != true) {
-        if (isVertical.rawValue != newIsVertical) {
-          isVertical.value = newIsVertical;
-          _needRefreshOnDimensionChanged(newIsVertical);
-        }
-        return;
-      }
-      if (isVertical.rawValue != newIsVertical) {
-        isVertical.value = newIsVertical;
-        if (_needRefreshOnDimensionChanged(newIsVertical) || needsRefresh) {
-          _refreshPage();
-        }
-      } else if (needsRefresh) {
-        _refreshPage();
-      }
-    } catch (_) {}
+  void _onVideoSize((int, int) size) {
+    final (width, height) = size;
+    if (width <= 0 ||
+        height <= 0 ||
+        isClosed ||
+        PlPlayerController.playOwner != playOwner ||
+        plPlayerController.cid != cid.value) {
+      return;
+    }
+    final layout = Dimension.calcLayoutInfo(width, height);
+    plPlayerController.isVertical = layout.isVertical;
+    _updateVideoLayout(layout);
   }
 
   final isLoginVideo = Accounts.get(AccountType.video).isLogin;
@@ -333,8 +325,8 @@ class VideoDetailController extends GetxController
     firstVideo = VideoItem(
       id: entry.preferedVideoQuality,
       quality: VideoQuality.fromCode(entry.preferedVideoQuality),
-      width: entry.ep?.width ?? entry.pageData?.width ?? 1,
-      height: entry.ep?.height ?? entry.pageData?.height ?? 1,
+      width: entry.ep?.width ?? entry.pageData?.width,
+      height: entry.ep?.height ?? entry.pageData?.height,
     );
     if (watchProgress.get(cid.value.toString()) case final int progress?) {
       if (progress >= entry.totalTimeMilli - 400) {
@@ -346,7 +338,7 @@ class VideoDetailController extends GetxController
       defaultST = Duration.zero;
     }
     data = PlayUrlModel(timeLength: entry.totalTimeMilli);
-    _setVideoHeight();
+    _updateVideoLayout();
   }
 
   @override
@@ -371,9 +363,8 @@ class VideoDetailController extends GetxController
 
     final Dimension? dimension = args['dimension'];
     final layoutInfo = dimension?.layoutInfo ?? Dimension.kVideoLayoutInfo;
-    ratio = layoutInfo.ratio;
+    ratio = RxDouble(layoutInfo.ratio);
     isVertical = RxBool(layoutInfo.isVertical);
-    verticalLayout = layoutInfo.verticalLayout;
 
     sourceType = args['sourceType'] ?? SourceType.normal;
     isFileSource = sourceType == SourceType.file;
@@ -684,6 +675,7 @@ class VideoDetailController extends GetxController
       ..buffered.value = 0;
 
     firstVideo = findVideoByQa(currentVideoQa.code, setCodecs: true);
+    _updateVideoLayout();
     videoUrl = VideoUtils.getCdnUrl(firstVideo.playUrls);
 
     /// 根据currentAudioQa 重新设置audioUrl
@@ -720,6 +712,8 @@ class VideoDetailController extends GetxController
     bool? autoplay,
     bool autoFullScreenFlag = false,
   }) async {
+    stopVideoSizeListener();
+    final source = firstVideo;
     Duration? seek = defaultST ?? playedTime;
     if (seek == .zero) seek = null;
     seek ??= getFirstSegment();
@@ -741,6 +735,17 @@ class VideoDetailController extends GetxController
       pgcType: isUgc ? null : pgcType,
       videoType: videoType,
       onInit: () {
+        if (isClosed || !identical(firstVideo, source)) return;
+        final currentPlayer = player;
+        if (currentPlayer != null &&
+            PlPlayerController.playOwner == playOwner) {
+          stopVideoSizeListener();
+          _videoSizeSubscription = currentPlayer.stream.size.listen(
+            _onVideoSize,
+          );
+          final state = currentPlayer.state;
+          _onVideoSize((state.width, state.height));
+        }
         videoState.value = true;
         setSubtitle(vttSubtitlesIndex.value);
       },
@@ -910,7 +915,7 @@ class VideoDetailController extends GetxController
             codecs: 'avc1',
             quality: videoQuality,
           );
-          _setVideoHeight();
+          _updateVideoLayout();
           currentDecodeFormats = VideoDecodeFormatType.AVC;
           currentVideoQa.value = videoQuality;
           await initPlayerIfNeeded(autoFullScreenFlag);
@@ -951,7 +956,7 @@ class VideoDetailController extends GetxController
       firstVideo = targetVideo;
       currentDecodeFormats = targetDecode;
       currentVideoQa.value = VideoQuality.fromCode(targetQuality);
-      _setVideoHeight();
+      _updateVideoLayout();
       videoUrl = VideoUtils.getCdnUrl(firstVideo.playUrls);
 
       AudioItem? firstAudio;
@@ -1245,6 +1250,7 @@ class VideoDetailController extends GetxController
 
   @override
   void onClose() {
+    stopVideoSizeListener();
     cid.close();
     if (isFileSource) {
       cacheLocalProgress();
@@ -1262,6 +1268,7 @@ class VideoDetailController extends GetxController
   }
 
   void onReset({bool isStein = false}) {
+    stopVideoSizeListener();
     if (isFileSource) {
       cacheLocalProgress();
     }

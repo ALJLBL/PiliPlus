@@ -17,6 +17,8 @@
 
 // ignore_for_file: constant_identifier_names
 
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/plugin/pl_player/models/fullscreen_mode.dart'
     show kScreenRatio;
@@ -24,6 +26,17 @@ import 'package:flutter/painting.dart' show EdgeInsets;
 import 'package:flutter/rendering.dart' show BoxConstraints;
 
 enum VideoLayoutType { V, HLV, HLH, SH, HS, SV }
+
+double stackedPlayerHeight({
+  required double width,
+  required double availableHeight,
+  required double aspectRatio,
+}) {
+  final ratio = aspectRatio.isFinite && aspectRatio > 0
+      ? aspectRatio
+      : Style.aspectRatio16x9;
+  return math.min(width / ratio, availableHeight * 0.65);
+}
 
 VideoLayoutType defineVideoLayoutType(
   BoxConstraints constraints, {

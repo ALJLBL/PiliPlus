@@ -34,6 +34,7 @@ class VideoLayout
   const VideoLayout({
     super.key,
     required this.layoutType,
+    required this.videoRatio,
 
     required this.appBar,
     required this.player,
@@ -46,6 +47,7 @@ class VideoLayout
   });
 
   final VideoLayoutType layoutType;
+  final double videoRatio;
 
   final Widget? appBar;
   final Widget player;
@@ -71,6 +73,7 @@ class VideoLayout
   _RenderVideoLayout createRenderObject(BuildContext context) {
     return _RenderVideoLayout(
       layoutType: layoutType,
+      videoRatio: videoRatio,
       padding: padding,
       isPortrait: isPortrait,
       isFullScreen: isFullScreen,
@@ -84,6 +87,7 @@ class VideoLayout
   ) {
     renderObject
       ..layoutType = layoutType
+      ..videoRatio = videoRatio
       ..padding = padding
       ..isPortrait = isPortrait
       ..isFullScreen = isFullScreen;
@@ -99,6 +103,7 @@ class _RenderVideoLayout extends RenderBox
 
   _RenderVideoLayout({
     required this._layoutType,
+    required this._videoRatio,
     required this._padding,
     required this._isPortrait,
     required this._isFullScreen,
@@ -108,6 +113,13 @@ class _RenderVideoLayout extends RenderBox
   set layoutType(VideoLayoutType value) {
     if (_layoutType == value) return;
     _layoutType = value;
+    markNeedsLayout();
+  }
+
+  double _videoRatio;
+  set videoRatio(double value) {
+    if (_videoRatio == value) return;
+    _videoRatio = value;
     markNeedsLayout();
   }
 
@@ -245,29 +257,23 @@ class _RenderVideoLayout extends RenderBox
         }
 
       case .HS:
-        double playerWidth, playerHeight, bottomHeight;
-        if (isFullScreen) {
-          playerWidth = maxWidth;
-          playerHeight = maxHeight;
-          bottomHeight = 0.0;
-        } else {
-          playerWidth = maxWidth;
-          playerHeight = maxHeight / 2.5;
-          bottomHeight = math.max(
-            0.0,
-            maxHeight - playerHeight - appBarSize.height,
-          );
-        }
-
+        final availableHeight = math.max(0.0, maxHeight - appBarSize.height);
+        final playerHeight = isFullScreen
+            ? maxHeight
+            : stackedPlayerHeight(
+                width: maxWidth,
+                availableHeight: availableHeight,
+                aspectRatio: _videoRatio,
+              );
         final player = this.player;
-        final playerSize = Size(playerWidth, playerHeight);
+        final playerSize = Size(maxWidth, playerHeight);
         player.layout(BoxConstraints.tight(playerSize));
         setOffset(player, Offset(0.0, appBarSize.height));
 
         if (!isFullScreen) {
           final bodyWith = maxWidth - padding.horizontal;
           final dy = appBarSize.height + playerHeight;
-          final bodySize = Size(bodyWith, bottomHeight);
+          final bodySize = Size(bodyWith, availableHeight - playerHeight);
           final body = this.body..layout(BoxConstraints.tight(bodySize));
           setOffset(
             body,
