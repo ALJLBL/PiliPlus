@@ -20,6 +20,7 @@
 import 'dart:math' as math;
 
 import 'package:PiliPlus/common/style.dart';
+import 'package:PiliPlus/pages/video/widgets/video_layout_constraints.dart';
 import 'package:flutter/foundation.dart' show clampDouble;
 import 'package:flutter/rendering.dart'
     show SliverGeometry, RenderSliverSingleBoxAdapter, SliverConstraints;
@@ -139,20 +140,15 @@ class _RenderVideoHeader extends RenderSliverSingleBoxAdapter {
     _isDirty = false;
     _constraints = constraints;
     final crossExtent = constraints.crossAxisExtent;
-    final mainExtent = constraints.viewportMainAxisExtent + padding.top;
-    final double shortestSide, longestSide;
-    if (crossExtent > mainExtent) {
-      longestSide = crossExtent;
-      shortestSide = mainExtent;
-    } else {
-      longestSide = mainExtent;
-      shortestSide = crossExtent;
-    }
-    _minVideoHeight = shortestSide / Style.aspectRatio16x9;
-    final maxHeight = longestSide * 0.65;
-    _maxVideoHeight = _isVertical
-        ? math.min(maxHeight, shortestSide / _ratio)
-        : maxHeight;
+    _maxVideoHeight = stackedPlayerHeight(
+      width: crossExtent,
+      availableHeight: constraints.viewportMainAxisExtent,
+      aspectRatio: _ratio,
+    );
+    _minVideoHeight = math.min(
+      crossExtent / Style.aspectRatio16x9,
+      _maxVideoHeight,
+    );
     _initVideoHeight();
   }
 
@@ -191,7 +187,8 @@ class _RenderVideoHeader extends RenderSliverSingleBoxAdapter {
         constraints.scrollOffset,
         _videoHeight,
       );
-      final childExtent = math.max(_kMinExtent, _videoHeight - shrinkOffset);
+      final minExtent = math.min(_kMinExtent, _videoHeight);
+      final childExtent = math.max(minExtent, _videoHeight - shrinkOffset);
       final childSize = Size(constraints.crossAxisExtent, childExtent);
       child!.layout(
         VideoBoxConstraints.tight(
@@ -215,7 +212,7 @@ class _RenderVideoHeader extends RenderSliverSingleBoxAdapter {
         paintExtent: math.min(childExtent, effectiveRemainingPaintExtent),
         layoutExtent: layoutExtent,
         maxPaintExtent: _videoHeight,
-        maxScrollObstructionExtent: _kMinExtent,
+        maxScrollObstructionExtent: minExtent,
         cacheExtent: layoutExtent > 0.0
             ? -constraints.cacheOrigin + layoutExtent
             : layoutExtent,

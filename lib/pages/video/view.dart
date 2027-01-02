@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io' show Platform;
+import 'dart:math' as math;
 
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/style.dart';
@@ -397,6 +398,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
     videoDetailController
       ..videoState.value = false
+      ..stopVideoSizeListener()
       ..cancelBlockListener()
       ..playerStatus = plPlayerController?.playerStatus
       ..brightness = plPlayerController?.brightness.value;
@@ -514,14 +516,14 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         ? viewportDimension
         : (plPlayerController?.playerStatus.isPlaying ?? false)
         ? videoDetailController.minVideoHeight
-        : kToolbarHeight;
+        : math.min(kToolbarHeight, videoDetailController.minVideoHeight);
   }
 
   List<Widget> _headerSliverBuilder(bool isPipMode, bool isFullScreen) {
     return [
       VideoHeader(
         padding: padding,
-        ratio: videoDetailController.ratio,
+        ratio: videoDetailController.ratio.value,
         isVertical:
             videoDetailController.isVertical.value ||
             videoDetailController.verticalLayout,
@@ -536,6 +538,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   Widget _layoutV(bool isPipMode) {
     final isFullScreen = this.isFullScreen;
     final shouldShowSeasonPanel = _shouldShowSeasonPanel;
+    final header = _headerSliverBuilder(isPipMode, isFullScreen);
     return VideoVLayout(
       padding: padding,
       isFullScreen: isFullScreen,
@@ -547,8 +550,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         controller: videoDetailController.nestedScrollController,
         scrollBehavior: const NoOverscrollIndicator(),
         pinnedHeaderSliverHeightBuilder: _pinnedHeaderSliverHeightBuilder,
-        headerSliverBuilder: (_, _) =>
-            _headerSliverBuilder(isPipMode, isFullScreen),
+        headerSliverBuilder: (_, _) => header,
         body: MiniScaffold(
           key: videoDetailController.childKey,
           body: Column(
@@ -903,6 +905,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         final shouldShowSeasonPanel = _shouldShowSeasonPanel;
         return VideoLayout(
           layoutType: layoutType,
+          videoRatio: videoDetailController.ratio.value,
           appBar: removeAppBar(isFullScreen) ? null : appBar,
           player: videoPlayer(isPipMode),
           body: MiniScaffold(

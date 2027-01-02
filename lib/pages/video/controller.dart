@@ -195,13 +195,14 @@ class VideoDetailController extends GetxController
   ScrollController get nestedScrollController =>
       _nestedScrollController ??= ScrollController();
 
-  late double ratio;
+  late final RxDouble ratio;
+  StreamSubscription<(int, int)>? _sizeSub;
   late bool verticalLayout;
   late final RxBool isVertical;
   late final RxDouble scrollRatio = 0.0.obs;
 
   late double videoHeight;
-  late double minVideoHeight;
+  double minVideoHeight = kToolbarHeight;
   late double maxVideoHeight;
   late double lastPinnedHeight = maxVideoHeight;
 
@@ -236,12 +237,38 @@ class VideoDetailController extends GetxController
     return true;
   }
 
+  static VideoLayoutInfo _layoutForSize(int? width, int? height) {
+    if (width == null || height == null || width <= 0 || height <= 0) {
+      return Dimension.kVideoLayoutInfo;
+    }
+    return Dimension.calcLayoutInfo(width, height);
+  }
+
+  void stopVideoSizeListener() {
+    _sizeSub?.cancel();
+    _sizeSub = null;
+  }
+
+  void _onVideoSize((int, int) size) {
+    if (size.$1 > 0 &&
+        size.$2 > 0 &&
+        !isClosed &&
+        PlPlayerController.playOwner == playOwner &&
+        plPlayerController.cid == cid.value) {
+      _setVideoHeight(size);
+    }
+  }
+
   @pragma('vm:notify-debugger-on-exception')
-  void _setVideoHeight() {
+  void _setVideoHeight([(int, int)? decodedSize]) {
     try {
-      var width = firstVideo.width;
-      var height = firstVideo.height;
-      if (width == null || height == null) {
+      var width = decodedSize?.$1 ?? firstVideo.width;
+      var height = decodedSize?.$2 ?? firstVideo.height;
+      if (width == null || height == null || width <= 0 || height <= 0) {
+        final Dimension? initial =
+            cid.value == args['cid'] ? args['dimension'] : null;
+        width = initial?.width;
+        height = initial?.height;
         if (isUgc && !isFileSource) {
           final cid = this.cid.value;
           final part = ugcIntroCtr.videoDetail.value.pages?.firstWhereOrNull(
@@ -251,22 +278,19 @@ class VideoDetailController extends GetxController
             final dimension = part.dimension!;
             width = dimension.width;
             height = dimension.height;
-          } else {
-            return;
           }
-        } else {
-          return;
         }
       }
 
-      final layoutInfo = Dimension.calcLayoutInfo(width, height);
+      final layoutInfo = _layoutForSize(width, height);
       final newRatio = layoutInfo.ratio;
       final newIsVertical = layoutInfo.isVertical;
       verticalLayout = layoutInfo.verticalLayout;
-      final needsRefresh = ratio != newRatio;
-      ratio = newRatio;
+      final needsRefresh = ratio.rawValue != newRatio;
+      if (needsRefresh) ratio.value = newRatio;
+      if (decodedSize != null) plPlayerController.isVertical = newIsVertical;
 
-      if (_nestedScrollController?.hasClients != true) {
+      if (decodedSize != null || _nestedScrollController?.hasClients != true) {
         if (isVertical.rawValue != newIsVertical) {
           isVertical.value = newIsVertical;
           _needRefreshOnDimensionChanged(newIsVertical);
@@ -333,8 +357,8 @@ class VideoDetailController extends GetxController
     firstVideo = VideoItem(
       id: entry.preferedVideoQuality,
       quality: VideoQuality.fromCode(entry.preferedVideoQuality),
-      width: entry.ep?.width ?? entry.pageData?.width ?? 1,
-      height: entry.ep?.height ?? entry.pageData?.height ?? 1,
+      width: entry.ep?.width ?? entry.pageData?.width,
+      height: entry.ep?.height ?? entry.pageData?.height,
     );
     if (watchProgress.get(cid.value.toString()) case final int progress?) {
       if (progress >= entry.totalTimeMilli - 400) {
@@ -370,8 +394,8 @@ class VideoDetailController extends GetxController
     cover = RxString(args['cover'] ?? '');
 
     final Dimension? dimension = args['dimension'];
-    final layoutInfo = dimension?.layoutInfo ?? Dimension.kVideoLayoutInfo;
-    ratio = layoutInfo.ratio;
+    final layoutInfo = _layoutForSize(dimension?.width, dimension?.height);
+    ratio = RxDouble(layoutInfo.ratio);
     isVertical = RxBool(layoutInfo.isVertical);
     verticalLayout = layoutInfo.verticalLayout;
 
@@ -684,6 +708,7 @@ class VideoDetailController extends GetxController
       ..buffered.value = 0;
 
     firstVideo = findVideoByQa(currentVideoQa.code, setCodecs: true);
+    _setVideoHeight();
     videoUrl = VideoUtils.getCdnUrl(firstVideo.playUrls);
 
     /// 根据currentAudioQa 重新设置audioUrl
@@ -720,6 +745,8 @@ class VideoDetailController extends GetxController
     bool? autoplay,
     bool autoFullScreenFlag = false,
   }) async {
+    stopVideoSizeListener();
+    final source = firstVideo;
     Duration? seek = defaultST ?? playedTime;
     if (seek == .zero) seek = null;
     seek ??= getFirstSegment();
@@ -741,6 +768,15 @@ class VideoDetailController extends GetxController
       pgcType: isUgc ? null : pgcType,
       videoType: videoType,
       onInit: () {
+        if (isClosed || !identical(firstVideo, source)) return;
+        final currentPlayer = player;
+        if (currentPlayer != null &&
+            PlPlayerController.playOwner == playOwner) {
+          stopVideoSizeListener();
+          _sizeSub = currentPlayer.stream.size.listen(_onVideoSize);
+          final state = currentPlayer.state;
+          _onVideoSize((state.width, state.height));
+        }
         videoState.value = true;
         setSubtitle(vttSubtitlesIndex.value);
       },
@@ -1245,6 +1281,7 @@ class VideoDetailController extends GetxController
 
   @override
   void onClose() {
+    stopVideoSizeListener();
     cid.close();
     if (isFileSource) {
       cacheLocalProgress();
@@ -1262,6 +1299,7 @@ class VideoDetailController extends GetxController
   }
 
   void onReset({bool isStein = false}) {
+    stopVideoSizeListener();
     if (isFileSource) {
       cacheLocalProgress();
     }
