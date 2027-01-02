@@ -1,6 +1,10 @@
 import 'package:PiliPlus/common/style.dart';
 
-typedef VideoLayoutInfo = ({bool isVertical, double ratio});
+typedef VideoLayoutInfo = ({
+  bool isVertical,
+  bool verticalLayout,
+  double ratio,
+});
 
 class Dimension {
   final int width;
@@ -12,12 +16,17 @@ class Dimension {
 
   static const VideoLayoutInfo kVideoLayoutInfo = (
     isVertical: false,
+    verticalLayout: false,
     ratio: Style.aspectRatio16x9,
   );
 
   static VideoLayoutInfo calcLayoutInfo(int width, int height) {
-    if (width <= 0 || height <= 0) return kVideoLayoutInfo;
-    return (isVertical: height > width, ratio: width / height);
+    final ratio = width / height;
+    return (
+      isVertical: height > width,
+      verticalLayout: ratio < Style.aspectRatio16x9,
+      ratio: ratio,
+    );
   }
 
   Dimension({

@@ -220,6 +220,13 @@ class VideoDetailController extends GetxController
     nestedKey.currentState?.animToTop();
   }
 
+  static VideoLayoutInfo _layoutForDimension(Dimension? dimension) {
+    if (dimension == null || dimension.width <= 0 || dimension.height <= 0) {
+      return Dimension.kVideoLayoutInfo;
+    }
+    return dimension.layoutInfo;
+  }
+
   VideoLayoutInfo _currentVideoLayout() {
     final width = firstVideo.width;
     final height = firstVideo.height;
@@ -234,12 +241,14 @@ class VideoDetailController extends GetxController
       final part = ugcIntroCtr.videoDetail.value.pages?.firstWhereOrNull(
         (page) => page.cid == currentCid,
       );
-      if (part?.dimension case final dimension?) return dimension.layoutInfo;
+      if (part?.dimension case final dimension?) {
+        return _layoutForDimension(dimension);
+      }
     }
     // 路由参数中的尺寸只适用于最初打开的分 P。
     if (args['dimension'] case final Dimension dimension
         when currentCid == args['cid']) {
-      return dimension.layoutInfo;
+      return _layoutForDimension(dimension);
     }
     return Dimension.kVideoLayoutInfo;
   }
@@ -362,7 +371,7 @@ class VideoDetailController extends GetxController
     cover = RxString(args['cover'] ?? '');
 
     final Dimension? dimension = args['dimension'];
-    final layoutInfo = dimension?.layoutInfo ?? Dimension.kVideoLayoutInfo;
+    final layoutInfo = _layoutForDimension(dimension);
     ratio = RxDouble(layoutInfo.ratio);
     isVertical = RxBool(layoutInfo.isVertical);
 
